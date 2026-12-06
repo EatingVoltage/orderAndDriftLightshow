@@ -118,8 +118,20 @@ void loop() {
 
     listen::Music m;
     if (mode == MODE_HANG) {
+#if defined(STATIC_TEST)
+        // Diagnostic: the SAME frame (HANG at a fixed time, no dot motion, no blink) re-sent every
+        // frame — bit-identical data at 50 Hz. Any flicker now is the wire, not the content.
+        hang::render(strips, 500u);
+        strips.flush(HANG_BRIGHT);
+#elif defined(FREEZE_TEST)
+        // Diagnostic: send the HANG pattern for 2 s, then NOTHING — the data lines stay low and the
+        // LEDs must hold their last colour. Any change after that is not coming from the box.
+        static uint32_t frames = 0;
+        if (frames < 2u * FRAME_HZ) { frames++; hang::render(strips, now); strips.flush(HANG_BRIGHT); }
+#else
         hang::render(strips, now);
         strips.flush(HANG_BRIGHT);
+#endif
     } else {
         if (mode == MODE_DEMO) demo.read(m, now, dt);
         else                   reader.read(m, now, dt);
@@ -132,20 +144,21 @@ void loop() {
         strips.flush((uint8_t)((uint32_t)eng * panel::brightness() / 255u));
     }
 
-    // status LEDs: USB dim = connected, mid = clock, flash = MIDI; AUDIO follows the level
+    // status LEDs: USB off = no MIDI (stopped), on = clock running, bright flash = notes / CC;
+    // AUDIO follows the level
     const auto& ms = listen::midi::s;
     uint8_t usbV = 0;
     if (midi_in::mounted()) usbV = listen::recent(ms.lastActMs, now, 40u) ? 255
-                                 : listen::recent(ms.lastTickMs, now, 500u) ? 90 : 25;
+                                 : listen::recent(ms.lastTickMs, now, 500u) ? 40 : 0;
     const auto& ao = listen::audio::out;
-    panel::leds(usbV, ao.present ? (uint8_t)(20 + 235.f * ao.level) : 0);
+    panel::leds(usbV, USE_AUDIO && ao.present ? (uint8_t)(20 + 235.f * ao.level) : 0);
 
     // one status line per second
     static uint32_t lastLog = 0;
     if (now - lastLog >= 1000u) {
         lastLog = now;
         Serial.printf("%s | audio %s lvl %.2f raw %.4f dc %.0f hits K%lu S%lu H%lu | midi notes %lu %s | "
-                      "%s%s / %s%s energy %.2f %s | P1 %.2f P2 %.2f | mA %lu/%lu/%lu | ovr %lu\n",
+                      "%s%s / %s%s energy %.2f %s | P1 %.2f P2 %.2f | btn %d%d | mA %lu/%lu/%lu | ovr %lu\n",
                       kModeName[mode],
                       ao.present ? "ON " : "off", (double)ao.level, (double)ao.rawPeak, (double)ao.dc,
                       (unsigned long)ao.kicks, (unsigned long)ao.snares, (unsigned long)ao.hats,
@@ -154,6 +167,7 @@ void loop() {
                       ls::kPalSym[show.playingPalette()], show.forcePalette_ != ls::AUTO ? "*" : "",
                       (double)show.energy(), show.idle() ? "idle" : listen::kSectionName[(int)m.section],
                       (double)adc::g.pot1, (double)adc::g.pot2,
+                      (int)panel::rawDown1(), (int)panel::rawDown2(),
                       (unsigned long)strips.lastMa[0], (unsigned long)strips.lastMa[1],
                       (unsigned long)strips.lastMa[2], (unsigned long)adc::g.overruns);
     }

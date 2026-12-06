@@ -74,6 +74,20 @@ src/show/           what the light does
 `-D START_MODE` picks the boot mode (HANG today). Switch live with serial `h`/`d`/`s` or both
 buttons held 1 s.
 
+## Build switches added for the first live setup (platformio.ini)
+
+| switch | today | what |
+|---|---|---|
+| `USE_AUDIO` | 0 | 0 = SHOW reads USB MIDI only, the line in is ignored |
+| `SMOOTH_SHOW` | 1 | calm show: soft pulse per quarter from the clock, only AURORA / BREATHING / CHORD_WAVES and 7 harmonious palettes, long dwells, 6 s fades, energy eased over ~4 s, no white layer |
+| `FITTED_BUTTONS` | 0 | 0 = B1/B2 ignored (GP5/GP6 fired phantom presses; raw state in the status line as `btn`) |
+| `STRIP_LIB` | 0 | 1 = Adafruit NeoPixel drives the strips instead of our PIO+DMA (A/B test; needs `FRAME_HZ=30`) |
+| `FREEZE_TEST` / `STATIC_TEST` | off | strip diagnostics in HANG: stop sending after 2 s / re-send one bit-identical frame |
+
+The strip driver runs the PIO at an **integer** divider (150 MHz / 19 → 789 kHz) with the 3/3/4 timing;
+a fractional divider jitters every bit. Live, the box hangs on the mioXL USB host port 7; open items: [todo.md](todo.md).
+**Building inside this folder fails** (the path has a double space and `&`): build a copy in a plain path.
+
 ## The show engine (show/lightshow.h)
 
 Ported from ELEMENTS SYNTH `src/lightshow.h`; keep the two recognisably alike, so ideas move both

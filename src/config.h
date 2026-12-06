@@ -28,6 +28,9 @@
 #define LEAD_PIXELS 0           // 1 = a sacrificial WS2812 at the box ahead of each column (no 74AHCT125);
                                 //     it shows a copy of the column's first LED
 #endif
+#ifndef STRIP_LIB
+#define STRIP_LIB 0             // 1 = drive the strips with Adafruit NeoPixel (sequential, ≈ 27 ms a frame)
+#endif
 #ifndef FRAME_HZ
 #define FRAME_HZ 50             // ELEMENTS' LIGHTSHOW_60HZ rate; 300 LEDs take 9 ms on the wire
 #endif
@@ -37,6 +40,15 @@
 
 // ── What's fitted ───────────────────────────────────────────────────────────
 // A part that isn't soldered must not drive the show: an open pot pin floats and reads noise.
+#ifndef USE_AUDIO
+#define USE_AUDIO 1             // 0 = ignore the line in: SHOW listens to USB MIDI only
+#endif
+#ifndef SMOOTH_SHOW
+#define SMOOTH_SHOW 0           // 1 = calm show: soft beat pulse, calm moods/palettes, slow fades, no white layer
+#endif
+#ifndef FITTED_BUTTONS
+#define FITTED_BUTTONS 1        // 0 = ignore B1/B2 (phantom presses on GP5/GP6 switch modes by themselves)
+#endif
 #ifndef FITTED_POTS
 #define FITTED_POTS 1           // 0 = no pots yet: fixed DEFAULT_BRIGHT, middle sensitivity
 #endif
