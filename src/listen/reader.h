@@ -2,7 +2,8 @@
 // READER — core 0. Merges what core 1 heard (audio_bands.h) and what MIDI said (midi_reader.h)
 // into one Music per frame. Per voice: a voice MIDI has played in the last 4 s comes from MIDI
 // only (exact); every other voice comes from the audio. MIDI hits also make band envelopes, so a
-// MIDI-only set (no line in) still moves level/bass/mid/high.
+// MIDI-only set (no line in) still moves level/bass/mid/high. USE_AUDIO 0 (config.h) drops the
+// audio entirely: MIDI is the only input.
 #include <Arduino.h>
 #include <math.h>
 #include "music.h"
@@ -17,12 +18,14 @@ public:
         namespace A = audio;
         namespace M = midi;
 
+#if USE_AUDIO
         // audio onsets, per voice unless MIDI owns that voice right now
         const uint32_t aK = A::out.kicks, aS = A::out.snares, aH = A::out.hats;
         if (!recent(M::s.lastHitMs[M::KICK],  now, 4000u)) m.kick  = aK != pA_[0];
         if (!recent(M::s.lastHitMs[M::SNARE], now, 4000u)) m.snare = aS != pA_[1];
         if (!recent(M::s.lastHitMs[M::HAT],   now, 4000u)) m.hat   = aH != pA_[2];
         pA_[0] = aK; pA_[1] = aS; pA_[2] = aH;
+#endif
 
         // MIDI hits
         if (M::s.hits[M::KICK]  != pM_[M::KICK])  { m.kick  = true; mB_ = 1.f; }
@@ -59,11 +62,20 @@ public:
         // levels: the louder of audio and the MIDI-made envelopes
         const float dec = powf(0.9f, dt * 60.f);
         mB_ *= dec; mM_ *= dec; mH_ *= dec;
+#if USE_AUDIO
         m.bass  = fmaxf(A::out.bass, mB_);
         m.mid   = fmaxf(A::out.mid,  mM_);
         m.high  = fmaxf(A::out.high, mH_);
         m.level = fmaxf(A::out.level, 0.8f * fmaxf(mB_, fmaxf(mM_, mH_)));
         m.active = A::out.present || recent(M::s.lastNoteMs, now, 6000u) || m.clock;
+#else
+        // MIDI only (USE_AUDIO 0): the line in is ignored, levels come from the MIDI envelopes.
+        m.bass  = mB_;
+        m.mid   = mM_;
+        m.high  = mH_;
+        m.level = 0.8f * fmaxf(mB_, fmaxf(mM_, mH_));
+        m.active = recent(M::s.lastNoteMs, now, 6000u) || m.clock;
+#endif
     }
 
 private:

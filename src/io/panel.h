@@ -38,6 +38,9 @@ inline bool edge(Btn& b, uint32_t now) {      // debounced change, 25 ms
 // Taps fire on release; a long press fires once at 1 s. Both held 1 s = BOTH_LONG, and then
 // neither fires anything until both are up.
 inline Event poll(uint32_t now) {
+#if !FITTED_BUTTONS
+    (void)now; return NONE;                   // buttons off: their pins can't fire anything
+#endif
     const bool c1 = detail::edge(b1, now), c2 = detail::edge(b2, now);
     if (b1.down && b2.down && !bothFired) {
         const uint32_t later = b1.t0 > b2.t0 ? b1.t0 : b2.t0;
@@ -51,6 +54,10 @@ inline Event poll(uint32_t now) {
     if (b2.down && !b1.down && !b2.used && now - b2.t0 >= 1000u) { b2.used = true; return B2_LONG; }
     return NONE;
 }
+
+// Raw pin state for the status line: 1 = reads as pressed (low).
+inline bool rawDown1() { return !digitalRead(PIN_BTN1); }
+inline bool rawDown2() { return !digitalRead(PIN_BTN2); }
 
 // P1, or a fixed level when no pots are fitted. Linear: the strips square it (gamma after master).
 inline uint8_t brightness() {
