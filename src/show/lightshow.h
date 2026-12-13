@@ -44,6 +44,7 @@ static constexpr uint32_t HOLD_MS    = 45000;    // force a mood switch after a 
 static constexpr uint32_t PAL_DWELL_MS = 25000;  // min time on one palette
 static constexpr uint32_t PAL_HOLD_MS  = 55000;  // force a palette drift even if mood holds
 #endif
+static constexpr float    MANUAL_XFADE_SEC = 1.0f; // a button / serial m p: the change lands in 1 s
 static constexpr uint32_t IDLE_MS    = 6000;     // silence → ambient
 static constexpr uint8_t  AUTO       = 0xFF;     // forceMood_ / forcePalette_ sentinel
 
@@ -187,12 +188,12 @@ public:
         if (forceMood_ != AUTO) return;
         settleMood();
         Mood pick = weightedPick();
-        if (pick != cur_) { startXfade(pick); lastSwitchMs_ = millis(); energyAtSwitch_ = c_.energy; }
+        if (pick != cur_) { startXfade(pick, MANUAL_XFADE_SEC); lastSwitchMs_ = millis(); energyAtSwitch_ = c_.energy; }
     }
     void nudgePalette() {
         if (forcePalette_ != AUTO) return;
         const uint8_t p = pickPalette();
-        if (p != playingPalette()) { startPalXfade(p); lastPalMs_ = millis(); }
+        if (p != playingPalette()) { startPalXfade(p, MANUAL_XFADE_SEC); lastPalMs_ = millis(); }
     }
     // Lock what's playing, or unlock back to auto.
     void toggleMoodLock()    { forceMood_    = forceMood_    == AUTO ? playingMood()    : AUTO; }
@@ -237,7 +238,7 @@ public:
         selectAndIdle(now, dt);
         advancePalette(dt);
 #if SMOOTH_SHOW
-        animPhase_ += dt * (0.5f + c_.energy * 0.6f);      // calm: motion barely speeds up
+        animPhase_ += dt * (0.5f + c_.energy * 1.4f + c_.loud * 0.5f);   // calm, but busier playing moves faster
 #else
         animPhase_ += dt * (0.65f + c_.energy * 2.4f + c_.loud * 0.8f);
 #endif
@@ -253,7 +254,7 @@ public:
                 bar.g[i] = (uint8_t)(bar.g[i] + (frame_.g[i] - bar.g[i]) * x);
                 bar.b[i] = (uint8_t)(bar.b[i] + (frame_.b[i] - bar.b[i]) * x);
             }
-            xfadeT_ += dt / XFADE_SEC;
+            xfadeT_ += dt / xfadeSec_;
             if (xfadeT_ >= 1.f) { cur_ = next_; xfading_ = false; }
         }
 #if !SMOOTH_SHOW
@@ -306,7 +307,7 @@ private:
     }
     void advancePalette(float dt) {
         if (!palXfading_) return;
-        palXfadeT_ += dt / XFADE_SEC;
+        palXfadeT_ += dt / palXfadeSec_;
         float x = clampf01(palXfadeT_);
         for (int i = 0; i < 256 * 3; i++)
             palLUT_[i] = (uint8_t)(palFrom_[i] + (palTo_[i] - palFrom_[i]) * x);
@@ -315,8 +316,9 @@ private:
             memcpy(palLUT_, palTo_, sizeof(palLUT_));
         }
     }
-    void startPalXfade(uint8_t to) {
+    void startPalXfade(uint8_t to, float sec = XFADE_SEC) {
         if (to == nextPal_ && palXfading_) return;
+        palXfadeSec_ = sec;
         memcpy(palFrom_, palLUT_, sizeof(palFrom_));      // snapshot the live LUT
         bakePalette(to, palTo_);
         nextPal_ = to; palXfadeT_ = 0.f; palXfading_ = true;
@@ -343,6 +345,7 @@ private:
             const int note = m.note[n];
             recent_[recentPos_++ & 3] = (int8_t)(note % 12);
             noteDen_ += 0.06f;
+            noteFlash_ = fmaxf(noteFlash_, m.vel[n] / 127.f);   // SMOOTH: a melody note lifts the light
             if (note != prevMelody_) { prevMelody_ = note; c_.melodyNote = note; onMelody(note); }
             lastTrigMs_ = now;
         }
@@ -369,7 +372,7 @@ private:
                   + 0.08f * c_.tension + 0.07f * bpmT;
         raw = clampf01(raw);
 #if SMOOTH_SHOW
-        c_.energy += (raw - c_.energy) * (1.f - pf(0.99f, dt));   // ~4 s: notes don't jolt the light
+        c_.energy += (raw - c_.energy) * (1.f - pf(0.96f, dt));   // ~1 s: follows the playing, no jolts
 #else
         c_.energy += (raw - c_.energy) * (1.f - pf(1.f - (c_.idle ? 0.03f : 0.18f), dt));
 #endif
@@ -384,10 +387,12 @@ private:
         if (0.70f * c_.snareEnv > punch) punch = 0.70f * c_.snareEnv;
         if (0.45f * c_.hatEnv   > punch) punch = 0.45f * c_.hatEnv;
 #if SMOOTH_SHOW
-        (void)punch; c_.loud = clampf01(0.5f * c_.energy);   // no hit jolts
+        c_.loud = clampf01(0.5f * c_.energy + 0.4f * punch);  // hits swell the waves, softer than full show
 #else
         c_.loud = clampf01(0.5f * c_.energy + punch);
 #endif
+        noteFlash_  *= pf(0.70f, dt);
+        noteFlash_   = fmaxf(noteFlash_, m.pressure);   // a key pressed deeper (Osmose) holds the lift
         c_.kickEnv  *= pf(0.55f, dt);
         c_.snareEnv *= pf(0.50f, dt);
         c_.hatEnv   *= pf(0.40f, dt);
@@ -411,7 +416,10 @@ private:
         {
             float bp = c_.barPhase * 4.f; bp -= floorf(bp);
             const float e = 0.5f + 0.5f * cosf(bp * 6.2831853f);   // a sine breath, peak on the beat
-            const float target = cap_ * (0.85f + 0.15f * e);
+            float punch = c_.kickEnv;                                // MIDI drums: a soft swell on top
+            if (0.7f * c_.snareEnv > punch) punch = 0.7f * c_.snareEnv;
+            if (0.4f * c_.hatEnv   > punch) punch = 0.4f * c_.hatEnv;
+            const float target = cap_ * fminf(1.f, 0.75f + 0.10f * e + 0.30f * punch + 0.10f * noteFlash_);
             curMaster_ += (target - curMaster_) * (1.f - pf(0.6f, dt));
         }
 #else
@@ -483,7 +491,7 @@ private:
     Mood    weightedPick() { return (Mood)affinityPick(kAffinity, kMoodOk, MOOD_COUNT, cur_); }
     uint8_t pickPalette()  { return (uint8_t)affinityPick(kPalAffinity, kPalOk, PAL_COUNT, playingPalette()); }
 
-    void startXfade(Mood to) { next_ = to; xfadeT_ = 0.f; xfading_ = true; }
+    void startXfade(Mood to, float sec = XFADE_SEC) { next_ = to; xfadeT_ = 0.f; xfading_ = true; xfadeSec_ = sec; }
     // A fade still running settles on the mood it was going to, so a new one starts from the
     // playing mood.
     void settleMood() { if (xfading_) { cur_ = next_; xfading_ = false; } }
@@ -817,14 +825,15 @@ private:
     // mood axis
     Mood     cur_ = BREATHING, next_ = BREATHING;
     bool     xfading_ = false;
-    float    xfadeT_ = 0.f, animPhase_ = 0.f;
+    float    xfadeT_ = 0.f, animPhase_ = 0.f, xfadeSec_ = XFADE_SEC;
 
     // palette axis
     uint8_t  palLUT_[256 * 3];                     // live RGB LUT (what moods sample)
     uint8_t  palFrom_[256 * 3], palTo_[256 * 3];   // crossfade endpoints
     uint8_t  curPal_ = PAL_NOCTURNE, nextPal_ = PAL_NOCTURNE;
     bool     palXfading_ = false;
-    float    palXfadeT_ = 0.f;
+    float    palXfadeT_ = 0.f, palXfadeSec_ = XFADE_SEC;
+    float    noteFlash_ = 0.f;                      // last melody note's velocity, decaying
     bool     moodJustSwitched_ = false;
 
     float    curMaster_ = 128.f, energyAtSwitch_ = 0.f;

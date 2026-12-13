@@ -60,6 +60,8 @@
 #define MODE_HANG 0             // install pattern: tells the columns apart, counts LEDs, finds breaks
 #define MODE_DEMO 1             // built-in 120 BPM song: the show with nothing plugged in
 #define MODE_SHOW 2             // the real thing: line audio + USB MIDI
+#define MODE_INSTR 3            // instrument check: a colour per MIDI channel, the mix of who plays
+#define MODE_COUNT 4
 #ifndef START_MODE
 #define START_MODE MODE_HANG
 #endif

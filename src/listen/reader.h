@@ -43,6 +43,36 @@ public:
         }
         M::s.nNotes = 0;
 
+        // per channel: jump to the velocity on a note-on, hold at it while keys are down, then
+        // fade to dark in ~1 s
+        m.nEv = M::s.nEv;
+        for (int e = 0; e < M::s.nEv; e++) {
+            m.evCh[e] = M::s.evCh[e]; m.evNote[e] = M::s.evNote[e]; m.evVel[e] = M::s.evVel[e];
+            const int c = M::s.evCh[e] - 1;
+            chEnv_[c] = fmaxf(chEnv_[c], M::s.evVel[e] / 127.f);
+        }
+        M::s.nEv = 0;
+        const float fall = powf(0.03f, dt);              // ~1 s from full to dark
+        const float pUp = 1.f - powf(0.0001f, dt);       // pressure: follows in ~0.1 s up,
+        const float pDn = 1.f - powf(0.02f, dt);         //   ~0.25 s down
+        m.pressure = 0.f;
+        for (int c = 0; c < 16; c++) {
+            // a key held over 2 min without any new note on its channel counts as stuck (lost note-off)
+            const int   held = recent(M::s.chNoteMs[c], now, 120000u) ? M::heldCount(c) : 0;
+            const float pT = held ? M::s.press[c] / 127.f : 0.f;
+            pressEnv_[c] += (pT - pressEnv_[c]) * (pT > pressEnv_[c] ? pUp : pDn);
+            if (pressEnv_[c] < 0.01f) pressEnv_[c] = 0.f;
+            m.chPressure[c] = pressEnv_[c];
+            if (pressEnv_[c] > m.pressure) m.pressure = pressEnv_[c];
+            // held keys hold the velocity; pressing deeper lifts it
+            const float hold = held ? fmaxf(M::s.chVel[c] / 127.f, pressEnv_[c]) : 0.f;
+            if (chEnv_[c] < hold) chEnv_[c] = hold;      // pressure can lift a held channel, not only a note-on
+            if (chEnv_[c] > hold) chEnv_[c] = hold + (chEnv_[c] - hold) * fall;
+            if (chEnv_[c] < 0.01f) chEnv_[c] = 0.f;
+            m.chHeld[c]  = (uint8_t)(held > 255 ? 255 : held);
+            m.chLevel[c] = chEnv_[c];
+        }
+
         // clock
         m.clock = recent(M::s.lastTickMs, now, 500u);
         m.beat  = M::s.beats != pBeat_; pBeat_ = M::s.beats;
@@ -82,6 +112,8 @@ private:
     uint32_t pA_[3] = {}, pM_[midi::VOICES] = {}, pBeat_ = 0, pBar_ = 0, lastBeatMs_ = 0;
     float    bpm_ = 0.f;
     float    mB_ = 0.f, mM_ = 0.f, mH_ = 0.f;
+    float    chEnv_[16] = {};
+    float    pressEnv_[16] = {};
 };
 
 }  // namespace listen

@@ -48,7 +48,8 @@ Stand 2026-12-06. Box hängt am **mioXL USB-Host-Port 7 (HST 7)**. Firmware heut
 ### Tasten B1/B2 (GP5/GP6): Phantom-Drücke
 - Die Box hat „beide Tasten 1 s gehalten“ erkannt, ohne dass jemand gedrückt hat. Modus SHOW → HANG → DEMO
   im Kreis, Mood/Palette sprangen.
-- Heute in der Firmware abgeschaltet (`FITTED_BUTTONS=0`). Rohzustand steht in der Statuszeile: `btn 00`.
+- 13.12.: wieder eingeschaltet (`FITTED_BUTTONS=1`): B1 = Muster, B2 = Palette. Beide halten wechselt den Modus nicht mehr,
+  ein Tipp zählt erst ab 50 ms. Rohzustand steht in der Statuszeile: `btn 00`. Springt Muster/Palette von selbst → Hardware.
 - **Zu tun:** Verkabelung prüfen (lange Leitungen neben den Strip-Kabeln? richtiger Pin?), 100 nF von
   jedem Tastenpin nach GND, dann `FITTED_BUTTONS=1`.
 

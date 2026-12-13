@@ -4,12 +4,14 @@
 //   io      strips · adc (core 1) · midi_in · panel
 //   listen  Reader (audio + MIDI) or Demo (built-in song) → Sections → one listen::Music
 //   show    ls::LightShow (ELEMENTS' engine: moods × palettes + the white layer) → layout → strips
-// Modes: HANG (install pattern) · DEMO (built-in 120 BPM song) · SHOW (line in + USB MIDI).
+// Modes: HANG (install pattern) · DEMO (built-in 120 BPM song) · SHOW (line in + USB MIDI) ·
+// INSTR (instrument check: a colour per MIDI channel, show/instruments.h).
 // Architecture and laws: CLAUDE.md. Wiring: WIRING.md. Decisions: .grill/lightshow-box.md.
 //
-// Serial (pio device monitor): h / d / s = mode, m / p = next mood / palette, M / P = lock or
-// unlock mood / palette, x = fire a drop landing. Buttons: B1 / B2 tap = next mood / palette,
-// hold = lock or unlock, both held 1 s = next mode.
+// Serial (pio device monitor): h / d / s / i = mode, m / p = next mood / palette, M / P = lock or
+// unlock mood / palette, x = fire a drop landing. Buttons: B1 / B2 tap = next pattern (mood) /
+// palette, hold = lock or unlock. Modes change over serial only (phantom presses once cycled them).
+// Status LEDs: USB = MIDI (flash on notes, blink on every clock beat), AUDIO = line-in level.
 #include <Arduino.h>
 #include "config.h"
 #include "io/usbname.h"
@@ -26,6 +28,7 @@
 #include "show/lightshow.h"
 #include "show/layout.h"
 #include "show/hang.h"
+#include "show/instruments.h"
 
 static Strips           strips;
 static ls::LightShow    show;
@@ -37,11 +40,11 @@ static uint8_t          mode = START_MODE;
 static bool             dropTest = false;           // serial 'x'
 static bool             audioDebug = false;         // serial 'a': 10 lines/s of raw line-in numbers
 
-static const char* const kModeName[] = { "HANG", "DEMO", "SHOW" };
+static const char* const kModeName[MODE_COUNT] = { "HANG", "DEMO", "SHOW", "INSTR" };
 
 static void setMode(int m) {
     const uint8_t was = mode;
-    mode = (uint8_t)(((m % 3) + 3) % 3);
+    mode = (uint8_t)(((m % MODE_COUNT) + MODE_COUNT) % MODE_COUNT);
     // Leaving HANG: jump to a fresh mood + palette, not 20 s of the boot mood (BREATHING).
     if (was == MODE_HANG && mode != MODE_HANG) { show.nudgeMood(); show.nudgePalette(); }
     Serial.printf("mode %s\n", kModeName[mode]);
@@ -54,6 +57,7 @@ static void serialCommands() {
             case 'h': setMode(MODE_HANG); break;
             case 'd': setMode(MODE_DEMO); break;
             case 's': setMode(MODE_SHOW); break;
+            case 'i': setMode(MODE_INSTR); break;
             case 'm': show.nudgeMood(); break;
             case 'p': show.nudgePalette(); break;
             case 'M': show.toggleMoodLock(); break;
@@ -71,7 +75,7 @@ static void panelEvents(uint32_t now) {
         case panel::B2_TAP:    show.nudgePalette();       break;
         case panel::B1_LONG:   show.toggleMoodLock();     break;
         case panel::B2_LONG:   show.togglePaletteLock();  break;
-        case panel::BOTH_LONG: setMode(mode + 1);         break;
+        // BOTH_LONG does nothing: phantom presses cycled the modes mid-show. Modes: serial h/d/s.
         default: break;
     }
 }
@@ -96,6 +100,7 @@ void setup() {
     // USB identity first, then MIDI, then Serial — or the composite locks CDC-only (midi_in.h).
     usbname::apply();
     midi_in::begin({ listen::midi::onNoteOn, listen::midi::onNoteOff, listen::midi::onCC,
+                     listen::midi::onPressure, listen::midi::onPolyPressure,
                      listen::midi::onClock, listen::midi::onStart });
     Serial.begin(115200);
 
@@ -134,6 +139,11 @@ void loop() {
         hang::render(strips, now);
         strips.flush(HANG_BRIGHT);
 #endif
+    } else if (mode == MODE_INSTR) {
+        reader.read(m, now, dt);
+        instruments::render(bar, m, now, dt);
+        layout::mirror(bar, strips);
+        strips.flush(panel::brightness());
     } else {
         if (mode == MODE_DEMO) demo.read(m, now, dt);
         else                   reader.read(m, now, dt);
@@ -146,14 +156,18 @@ void loop() {
         strips.flush((uint8_t)((uint32_t)eng * panel::brightness() / 255u));
     }
 
-    // status LEDs: USB off = no MIDI (stopped), on = clock running, bright flash = notes / CC;
-    // AUDIO follows the level
+    // status LEDs, what comes in (whether or not the show uses it):
+    //   USB   off = no MIDI · faint = clock running, with a blink on every beat · full flash = notes / CC
+    //   AUDIO off = no signal on the line in · on = follows its level (also with USE_AUDIO 0)
     const auto& ms = listen::midi::s;
     uint8_t usbV = 0;
-    if (midi_in::mounted()) usbV = listen::recent(ms.lastActMs, now, 40u) ? 255
-                                 : listen::recent(ms.lastTickMs, now, 500u) ? 40 : 0;
+    if (midi_in::mounted()) {
+        if (listen::recent(ms.lastActMs, now, 40u))              usbV = 255;
+        else if (listen::recent(ms.lastTickMs, now, 500u))
+            usbV = listen::recent(ms.lastBeatMs, now, 80u) ? 120 : 12;
+    }
     const auto& ao = listen::audio::out;
-    panel::leds(usbV, USE_AUDIO && ao.present ? (uint8_t)(20 + 235.f * ao.level) : 0);
+    panel::leds(usbV, ao.present ? (uint8_t)(20 + 235.f * ao.level) : 0);
 
     // one status line per second
     static uint32_t lastLog = 0;
@@ -172,6 +186,19 @@ void loop() {
                       (int)panel::rawDown1(), (int)panel::rawDown2(),
                       (unsigned long)strips.lastMa[0], (unsigned long)strips.lastMa[1],
                       (unsigned long)strips.lastMa[2], (unsigned long)adc::g.overruns);
+        // INSTR: who is sounding — channel, name, level, keys held
+        if (mode == MODE_INSTR) {
+            Serial.print("INSTR");
+            bool any = false;
+            for (int c = 0; c < 16; c++) {
+                if (m.chLevel[c] <= 0.f) continue;
+                Serial.printf(" | ch%d %s %.2f held %d", c + 1, instruments::kInst[c].name,
+                              (double)m.chLevel[c], (int)m.chHeld[c]);
+                if (m.chPressure[c] > 0.f) Serial.printf(" press %.2f", (double)m.chPressure[c]);
+                any = true;
+            }
+            Serial.println(any ? "" : " | nothing sounding");
+        }
     }
 
     // serial 'a': what the line in sees, un-normalised, 10 lines a second (bring-up). Envelopes are
