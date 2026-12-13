@@ -35,9 +35,13 @@ inline bool edge(Btn& b, uint32_t now) {      // debounced change, 25 ms
 }
 }  // namespace detail
 
-// Taps fire on release; a long press fires once at 1 s. Both held 1 s = BOTH_LONG, and then
-// neither fires anything until both are up.
+// Taps fire on release, and only after a press held ≥ 50 ms (a noise spike on the pin is shorter);
+// a long press fires once at 1 s. Both held 1 s = BOTH_LONG, and then neither fires anything until
+// both are up.
 inline Event poll(uint32_t now) {
+#if !FITTED_BUTTONS
+    (void)now; return NONE;                   // buttons off: their pins can't fire anything
+#endif
     const bool c1 = detail::edge(b1, now), c2 = detail::edge(b2, now);
     if (b1.down && b2.down && !bothFired) {
         const uint32_t later = b1.t0 > b2.t0 ? b1.t0 : b2.t0;
@@ -45,12 +49,16 @@ inline Event poll(uint32_t now) {
         return NONE;
     }
     if (!b1.down && !b2.down) bothFired = false;
-    if (c1 && !b1.down && !b1.used) return B1_TAP;
-    if (c2 && !b2.down && !b2.used) return B2_TAP;
+    if (c1 && !b1.down && !b1.used && now - b1.t0 >= 50u) return B1_TAP;
+    if (c2 && !b2.down && !b2.used && now - b2.t0 >= 50u) return B2_TAP;
     if (b1.down && !b2.down && !b1.used && now - b1.t0 >= 1000u) { b1.used = true; return B1_LONG; }
     if (b2.down && !b1.down && !b2.used && now - b2.t0 >= 1000u) { b2.used = true; return B2_LONG; }
     return NONE;
 }
+
+// Raw pin state for the status line: 1 = reads as pressed (low).
+inline bool rawDown1() { return !digitalRead(PIN_BTN1); }
+inline bool rawDown2() { return !digitalRead(PIN_BTN2); }
 
 // P1, or a fixed level when no pots are fitted. Linear: the strips square it (gamma after master).
 inline uint8_t brightness() {

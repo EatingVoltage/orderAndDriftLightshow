@@ -11,7 +11,7 @@ digital on the other, and the pin plan keeps it that way.
 ```bash
 pio run                 # build
 pio run -t upload       # build + flash
-pio device monitor      # one status line per second; type h/d/s, m/p, M/P, x
+pio device monitor      # one status line per second; type h/d/s, m/p, M/P, x, a (raw line-in, 10/s)
 ```
 
 ## Layout — three layers, one interface
@@ -37,6 +37,7 @@ src/show/           what the light does
     lightshow.h     ELEMENTS' lightshow engine, ported: moods × palettes + the white layer
     layout.h        the engine's one bar → the three columns (MIRROR today)
     hang.h          the install pattern + the boot sweep
+    instruments.h   INSTR mode: a colour per MIDI channel, the mix of who plays
 ```
 
 ## Laws — breakage here is silent
@@ -70,9 +71,24 @@ src/show/           what the light does
 | HANG | each column its own colour, LEDs counted from the floor, last LED blinks, a dot climbs | hanging and wiring the columns |
 | DEMO | the show driven by a built-in 120 BPM song (groove → break → build → drop) | seeing the show with nothing plugged in |
 | SHOW | the show driven by the line in + USB MIDI | gigs |
+| INSTR | a colour per MIDI channel; the columns show the mix of who sounds (held keys hold, pressing deeper lifts, ~1 s fade after; ch2 = Osmose, its MPE merged onto ch2 by the mioXL), a note-on marks its pitch in its channel's colour (`show/instruments.h`) | checking which instrument sends what |
 
-`-D START_MODE` picks the boot mode (HANG today). Switch live with serial `h`/`d`/`s` or both
-buttons held 1 s.
+`-D START_MODE` picks the boot mode (INSTR today, for the instrument check). Switch live with serial `h`/`d`/`s`/`i` only: both buttons
+held no longer switches modes (phantom presses once cycled them mid-show).
+
+## Build switches added for the first live setup (platformio.ini)
+
+| switch | today | what |
+|---|---|---|
+| `USE_AUDIO` | 0 | 0 = SHOW reads USB MIDI only, the line in is ignored |
+| `SMOOTH_SHOW` | 1 | calm show: soft pulse per quarter from the clock plus a swell on MIDI drums and melody notes, only AURORA / BREATHING / CHORD_WAVES and 7 harmonious palettes, long dwells, 6 s auto fades (buttons / `m` `p`: 1 s), energy eased over ~1 s, no white layer |
+| `FITTED_BUTTONS` | 1 | B1 tap = next pattern (mood), B2 tap = next palette, hold 1 s = lock; a tap needs ≥ 50 ms held (GP5/GP6 once fired phantom presses; raw state in the status line as `btn`) |
+| `STRIP_LIB` | 0 | 1 = Adafruit NeoPixel drives the strips instead of our PIO+DMA (A/B test; needs `FRAME_HZ=30`) |
+| `FREEZE_TEST` / `STATIC_TEST` | off | strip diagnostics in HANG: stop sending after 2 s / re-send one bit-identical frame |
+
+The strip driver runs the PIO at an **integer** divider (150 MHz / 19 → 789 kHz) with the 3/3/4 timing;
+a fractional divider jitters every bit. Live, the box hangs on the mioXL USB host port 7; open items: [todo.md](todo.md).
+**Building inside this folder fails** (the path has a double space and `&`): build a copy in a plain path.
 
 ## The show engine (show/lightshow.h)
 

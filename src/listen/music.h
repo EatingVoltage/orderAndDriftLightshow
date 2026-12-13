@@ -25,6 +25,16 @@ struct Music {
     float    barPhase = 0.f;                // 0..1 within the bar
     uint32_t bars = 0;                      // bars since Start
     float    bpm = 0.f;                     // from the clock; 0 = unknown
+    // per MIDI channel (index = channel - 1), every note incl. drums: how active it is, 0..1
+    // (jumps to the velocity on a note-on, holds while keys are down, fades after), keys held
+    float   chLevel[16] = {};
+    uint8_t chHeld[16] = {};
+    // pressure (aftertouch) per channel while keys are held, 0..1, eased; and the most pressed channel
+    float   chPressure[16] = {};
+    float   pressure = 0.f;
+    // every note-on this frame with its channel (drums too), for looks that show who played
+    int     nEv = 0;
+    uint8_t evCh[16] = {}, evNote[16] = {}, evVel[16] = {};
     // any music at all (audio above the gate, MIDI notes, or clock)
     bool active = false;
     // where we are in the song

@@ -73,7 +73,8 @@ pio device monitor      # one status line per second
 ```
 
 Serial commands: `h` / `d` / `s` switch to HANG / DEMO / SHOW · `m` / `p` next mood / palette ·
-`M` / `P` lock or unlock them · `x` fires a drop landing.
+`M` / `P` lock or unlock them · `x` fires a drop landing · `a` turns on ten lines a second of
+raw audio numbers from the line input.
 
 Build options are listed in [platformio.ini](platformio.ini):
 
