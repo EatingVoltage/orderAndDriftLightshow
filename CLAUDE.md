@@ -11,7 +11,7 @@ digital on the other, and the pin plan keeps it that way.
 ```bash
 pio run                 # build
 pio run -t upload       # build + flash
-pio device monitor      # one status line per second; type h/d/s, m/p, M/P, x
+pio device monitor      # one status line per second; type h/d/s, m/p, M/P, x, a (raw line-in, 10/s)
 ```
 
 ## Layout — three layers, one interface

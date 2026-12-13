@@ -35,6 +35,7 @@ static listen::Demo     demo;
 static listen::Sections sections;
 static uint8_t          mode = START_MODE;
 static bool             dropTest = false;           // serial 'x'
+static bool             audioDebug = false;         // serial 'a': 10 lines/s of raw line-in numbers
 
 static const char* const kModeName[] = { "HANG", "DEMO", "SHOW" };
 
@@ -58,6 +59,7 @@ static void serialCommands() {
             case 'M': show.toggleMoodLock(); break;
             case 'P': show.togglePaletteLock(); break;
             case 'x': dropTest = true; break;
+            case 'a': audioDebug = !audioDebug; break;
             default: break;
         }
     }
@@ -170,6 +172,19 @@ void loop() {
                       (int)panel::rawDown1(), (int)panel::rawDown2(),
                       (unsigned long)strips.lastMa[0], (unsigned long)strips.lastMa[1],
                       (unsigned long)strips.lastMa[2], (unsigned long)adc::g.overruns);
+    }
+
+    // serial 'a': what the line in sees, un-normalised, 10 lines a second (bring-up). Envelopes are
+    // fractions of full scale; the show ignores the line in when USE_AUDIO is 0, the analysis doesn't.
+    static uint32_t lastDbg = 0;
+    if (audioDebug && now - lastDbg >= 100u) {
+        lastDbg = now;
+        const auto& as = listen::audio::s;
+        Serial.printf("A dc %.0f all %.4f bass %.4f mid %.4f high %.4f K%lu S%lu H%lu %s P2 %.2f snare %.4f top %.4f ovr %lu\n",
+                      (double)as.dc, (double)as.eA, (double)as.eB, (double)as.eM, (double)as.eH,
+                      (unsigned long)ao.kicks, (unsigned long)ao.snares, (unsigned long)ao.hats,
+                      ao.present ? "on" : "off", (double)adc::g.pot2, (double)as.eS, (double)as.eT,
+                      (unsigned long)adc::g.overruns);
     }
 }
 
